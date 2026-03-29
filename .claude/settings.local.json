@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(powershell.exe -File \".specify/scripts/powershell/check-prerequisites.ps1\" -Json -RequireTasks -IncludeTasks)",
+      "Bash(powershell.exe -NonInteractive -Command \".specify/scripts/powershell/create-new-feature.ps1 ''user \\(manager or seller\\) has the ability to logout, and has the ability to see his account details and his email in the sidebar'' -Json -ShortName ''user-profile-logout''\")",
+      "Bash(powershell.exe -NonInteractive -Command \".specify/scripts/powershell/check-prerequisites.ps1 -Json -PathsOnly\")",
+      "Bash(powershell.exe -NonInteractive -Command \".specify/scripts/powershell/setup-plan.ps1 -Json\")",
+      "Bash(powershell.exe -NonInteractive -Command \".specify/scripts/powershell/update-agent-context.ps1 -AgentType claude\")"
+    ]
+  }
+}
