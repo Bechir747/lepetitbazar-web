@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Tag, Pencil, Trash2 } from 'lucide-react'
-import { getAllCategories, deleteCategory } from '../../services/categories'
+import { getAllCategoriesWithHierarchy, deleteCategory } from '../../services/categories'
 import { useNotification } from '../../components/ui/Notification'
 import { useAuth } from '../../hooks/useAuth'
 import { SearchBar } from '../../components/ui/SearchBar'
@@ -8,6 +8,7 @@ import { LoadingSpinner } from '../../components/ui/LoadingSpinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { CategoryForm } from './CategoryForm'
+import { CategoryTreeItem } from './CategoryTreeItem'
 
 export function CategoriesPage() {
   const { isManager } = useAuth()
@@ -22,7 +23,8 @@ export function CategoriesPage() {
   async function load() {
     setIsLoading(true)
     try {
-      setCategories(await getAllCategories())
+      const data = await getAllCategoriesWithHierarchy()
+      setCategories(data)
     } catch {
       notify('Failed to load categories.', 'error')
     } finally {
@@ -32,29 +34,49 @@ export function CategoriesPage() {
 
   useEffect(() => { load() }, [])
 
-  const filtered = search.trim()
-    ? categories.filter((c) => c.name.toLowerCase().includes(search.toLowerCase()))
-    : categories
+  // Filter categories recursively (include parent + all descendants if match)
+  function filterCategories(cats, searchTerm) {
+    if (!searchTerm.trim()) return cats
+    
+    const term = searchTerm.toLowerCase()
+    return cats.reduce((acc, cat) => {
+      const matches = cat.name.toLowerCase().includes(term)
+      const filteredChildren = cat.children ? filterCategories(cat.children, searchTerm) : []
+      
+      if (matches || filteredChildren.length > 0) {
+        acc.push({ ...cat, children: filteredChildren })
+      }
+      return acc
+    }, [])
+  }
 
-  async function handleDelete() {
+  const filtered = filterCategories(categories, search)
+
+  async function handleDelete(id) {
     if (!deleteTarget) return
     try {
       await deleteCategory(deleteTarget)
-      setCategories((prev) => prev.filter((c) => c.id !== deleteTarget))
+      await load() // Reload to get fresh tree
       notify('Category deleted.', 'success')
-    } catch {
-      notify('Cannot delete: products are assigned to this category.', 'error')
+    } catch (err) {
+      // Handle both product FK and subcategory FK errors
+      if (err.message?.includes('subcategories')) {
+        notify(err.message, 'error')
+      } else {
+        notify('Cannot delete: products are assigned to this category.', 'error')
+      }
     } finally {
       setDeleteTarget(null)
     }
   }
 
+  function handleEdit(category) {
+    setFormCategory(category)
+  }
+
   function handleSaved(saved) {
-    setCategories((prev) => {
-      const idx = prev.findIndex((c) => c.id === saved.id)
-      if (idx >= 0) { const u = [...prev]; u[idx] = { ...saved, product_count: prev[idx].product_count }; return u }
-      return [{ ...saved, product_count: 0 }, ...prev]
-    })
+    // Reload to get fresh tree structure
+    load()
     setFormCategory(undefined)
   }
 
@@ -88,23 +110,14 @@ export function CategoriesPage() {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {filtered.map((cat) => (
-                <tr key={cat.id} className="hover:bg-gray-50">
-                  <td className="px-4 py-3 font-medium text-gray-900">{cat.name}</td>
-                  <td className="px-4 py-3 text-gray-500">{cat.description ?? '—'}</td>
-                  <td className="px-4 py-3 text-right text-gray-600">{cat.product_count}</td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <button onClick={() => setFormCategory(cat)} className="text-gray-400 hover:text-primary" title="Edit">
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                      {isManager && (
-                        <button onClick={() => setDeleteTarget(cat.id)} className="text-gray-400 hover:text-red-500" title="Delete">
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
+                <CategoryTreeItem
+                  key={cat.id}
+                  category={cat}
+                  onEdit={handleEdit}
+                  onDelete={(id) => setDeleteTarget(id)}
+                  isManager={isManager}
+                  depth={0}
+                />
               ))}
             </tbody>
           </table>
@@ -119,7 +132,7 @@ export function CategoriesPage() {
         isOpen={!!deleteTarget}
         title="Delete Category"
         message="Are you sure you want to delete this category? This cannot be undone."
-        onConfirm={handleDelete}
+        onConfirm={() => handleDelete(deleteTarget)}
         onCancel={() => setDeleteTarget(null)}
       />
     </div>
